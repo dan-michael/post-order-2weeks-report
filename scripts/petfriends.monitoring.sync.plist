@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS launchd: 매 시간 monitoring sync 자동 실행.
+
+  설치:
+    1) 이 파일을 ~/Library/LaunchAgents/ 로 복사 (또는 심볼릭 링크):
+       cp scripts/petfriends.monitoring.sync.plist ~/Library/LaunchAgents/
+    2) ProgramArguments 의 cd 경로를 본인 모니터링 디렉토리로 수정 (현재: /Users/user/Projects/n8n/monitoring)
+    3) launchd 로딩:
+       launchctl load ~/Library/LaunchAgents/petfriends.monitoring.sync.plist
+    4) 동작 확인:
+       launchctl list | grep petfriends
+       tail -f /Users/user/Projects/n8n/monitoring/logs/sync.log
+
+  특징:
+    - StartInterval=3600 → 매 1시간마다 실행 (단, 노트북이 깨어있을 때만)
+    - 노트북이 잠들어 있거나 꺼져있던 시간은 다음 호출 때 자동 catch-up
+    - 충돌 시 PK ON CONFLICT 로 중복 없이 새 데이터만 추가
+    - 로그는 logs/sync.log 와 logs/sync.err 에 누적 (rotate 직접)
+
+  해제:
+    launchctl unload ~/Library/LaunchAgents/petfriends.monitoring.sync.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>petfriends.monitoring.sync</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/zsh</string>
+        <string>-c</string>
+        <string>cd /Users/user/Projects/n8n/monitoring &amp;&amp; set -a &amp;&amp; source .env &amp;&amp; set +a &amp;&amp; /opt/homebrew/bin/uv run python -m monitoring.cli sync</string>
+    </array>
+
+    <key>StartInterval</key>
+    <integer>3600</integer>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/user/Projects/n8n/monitoring/logs/sync.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/user/Projects/n8n/monitoring/logs/sync.err</string>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/user/Projects/n8n/monitoring</string>
+</dict>
+</plist>

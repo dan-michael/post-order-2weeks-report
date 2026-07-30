@@ -1,0 +1,53 @@
+# 원인 후보 추출 도메인 룰
+# 이상 시리즈와 도메인적으로 연관된 다른 시리즈를 찾아 동시 spike 확인
+#
+# when_title : 이상 발생 패널 title 의 정규식 (대소문자 무시)
+# look_at_titles : 원인 후보로 살펴볼 panel title 정규식 리스트
+# (?P<service>...) 같은 named group 으로 캡처한 값은 look_at_titles 안에서 {service} 로 치환됨
+
+rules:
+  - id: consumer_lag_to_worker
+    when_title: "Consumer Group Lag.*\\((?P<scope>order|user|sampling)\\)"
+    look_at_titles:
+      - ".*Worker (CPU|Memory)"
+      - ".*Worker (ERROR|WARN) Log"
+    rationale: "컨슈머 lag 증가 시 같은 도메인 워커 자원·에러 동반 spike 확인"
+
+  - id: api_5xx_to_resource
+    when_title: "(?P<service>\\w+) API 5XX"
+    look_at_titles:
+      - "{service} API CPU"
+      - "{service} API Memory"
+      - "{service} API ERROR Log"
+      - "{service} API WARN Log"
+    rationale: "5XX 증가 시 같은 서비스 자원·에러 로그 동반 spike 확인"
+
+  - id: api_4xx_to_resource
+    when_title: "(?P<service>\\w+) API 4XX"
+    look_at_titles:
+      - "{service} API CPU"
+      - "{service} API WARN Log"
+    rationale: "4XX 급증 시 같은 서비스 자원·경고 로그 동반 여부 확인"
+
+  - id: slow_api_to_backend
+    when_title: "(?P<service>\\w+) Slow API.*"
+    look_at_titles:
+      - "{service} API CPU"
+      - "{service} API Memory"
+      - ".*RDS.*"
+      - ".*Redis.*"
+    rationale: "느린 API 시 서비스 자원·DB·캐시 spike 확인"
+
+  - id: error_log_to_service_resource
+    when_title: "(?P<service>\\w+) (API|Worker) ERROR Log"
+    look_at_titles:
+      - "{service} (API|Worker) (CPU|Memory)"
+      - "{service} (API|Worker) 5XX"
+    rationale: "에러 로그 spike 시 자원·5XX 동반 여부 확인"
+
+  - id: cpu_to_5xx
+    when_title: "(?P<service>\\w+) API CPU"
+    look_at_titles:
+      - "{service} API 5XX"
+      - "{service} (API|Worker) ERROR Log"
+    rationale: "CPU 급등 시 5XX·에러 동반 확인 (역방향 인과)"

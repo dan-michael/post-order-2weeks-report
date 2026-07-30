@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+{{ plotly_js | safe }}
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", Roboto, sans-serif;
+    margin: 0; padding: 20px 40px;
+    background: #fafafa; color: #222;
+    line-height: 1.55;
+  }
+  header { border-bottom: 2px solid #ddd; padding-bottom: 16px; margin-bottom: 24px; }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  .meta { color: #666; font-size: 13px; }
+  .meta strong { color: #222; }
+
+  .summary { display: flex; gap: 12px; margin: 12px 0 24px; flex-wrap: wrap; }
+  .badge {
+    padding: 6px 14px; border-radius: 999px; font-weight: 600; font-size: 13px;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .badge.crit { background: #fde2e2; color: #9b1c1c; }
+  .badge.warn { background: #fef3c7; color: #92400e; }
+  .badge.info { background: #dbeafe; color: #1e40af; }
+  .badge.ok   { background: #dcfce7; color: #166534; }
+
+  details { margin: 8px 0; }
+  summary { cursor: pointer; user-select: none; }
+  /* 접힘/펼침 힌트 텍스트 토글 */
+  .hint-open { display: none; }
+  .hint-closed { display: inline; }
+  details[open] > summary .hint-closed { display: none; }
+  details[open] > summary .hint-open   { display: inline; }
+
+  .series-card {
+    background: white; border: 1px solid #e5e5e5; border-radius: 8px;
+    padding: 16px 18px; margin: 12px 0;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  }
+  .series-card.sev-crit { border-left: 4px solid #dc2626; }
+  /* 사용자 확정 노이즈 = 노란색 (빨강 아님). severity 무관 amber 좌측 보더로 톤다운. */
+  .series-card.known-noise { border-left-color: #f59e0b !important; }
+  /* 분석 결과 논이슈 = 초록 (지표는 Critical/Warn 이어도 실이슈 아님 → 레벨 낮춤). */
+  .series-card.no-issue { border-left-color: #22c55e !important; }
+  .series-card.fetch-error { border-left-color: #9ca3af !important; background: #f9fafb; }
+  .fetch-error-note { background:#f3f4f6; border:1px dashed #d1d5db; color:#6b7280; border-radius:8px; padding:10px 12px; margin:8px 0; font-size:13px; }
+  .series-card.sev-warn { border-left: 4px solid #f59e0b; }
+  .series-card.sev-info { border-left: 4px solid #3b82f6; }
+  .series-card.sev-ok   { border-left: 4px solid #d1d5db; }
+
+  .series-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .series-title { font-weight: 700; font-size: 15px; }
+  .series-subtitle { color: #666; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+
+  table { border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+  th, td { padding: 5px 10px; }
+  /* 숫자 통계표만 우측 정렬(라벨 열은 좌측). 텍스트 표에 우측정렬이 번지지 않도록 .numtbl 로 한정. */
+  .numtbl th, .numtbl td { text-align: right; }
+  .numtbl th:first-child, .numtbl td:first-child { text-align: left; }
+  thead th { background: #f3f4f6; }
+  tbody tr:nth-child(even) { background: #fafafa; }
+
+  .pct-up   { color: #b91c1c; font-weight: 600; }
+  .pct-down { color: #1e40af; }
+  .pct-flat { color: #555; }
+
+  .flag-list { margin: 8px 0; padding-left: 18px; }
+  .flag-list li { margin: 2px 0; font-size: 13px; }
+  .flag-rule { color: #888; font-size: 11px; margin-left: 6px; }
+
+  .correlate {
+    margin-top: 10px; padding: 10px 12px; background: #f8fafc;
+    border: 1px dashed #cbd5e1; border-radius: 6px; font-size: 13px;
+  }
+  .correlate h4 { margin: 0 0 6px; font-size: 13px; color: #334155; }
+  .correlate ul { margin: 0; padding-left: 18px; }
+
+  .chart { margin-top: 10px; }
+  .group-section h2 { margin-top: 32px; padding-top: 16px; border-top: 1px solid #ddd; }
+  .normal-series-table th, .normal-series-table td { font-size: 12px; }
+
+  /* === 통일 색 시스템 — 실영향=빨강 / 확인필요=주황 / 논이슈=초록 (한눈에 스캔) === */
+  .chip { display:inline-block; padding:1px 8px; border-radius:8px; font-size:11px; font-weight:700; white-space:nowrap; }
+  .chip-impact { background:#fee2e2; color:#991b1b; }
+  .chip-watch  { background:#fef3c7; color:#92400e; }
+  .chip-ok     { background:#dcfce7; color:#166534; }
+  .chip-sev    { background:#eef2f7; color:#475569; }
+  .hl   { background:linear-gradient(transparent 58%, #fde68a 58%); font-weight:700; } /* 형광펜 */
+  .num  { font-weight:800; color:#b91c1c; }  /* 핵심 숫자 */
+  .muted{ color:#94a3b8; font-weight:normal; }
+
+  /* === Executive Summary 컴팩트 === */
+  .exec { background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:14px 18px; margin:16px 0; }
+  .exec > h2 { margin:0 0 10px; font-size:18px; color:#0f172a; border:0; padding:0; }
+  .exec h3 { font-size:13px; color:#64748b; margin:14px 0 6px; font-weight:700; text-transform:none; }
+  .concl { list-style:none; margin:0; padding:0; }
+  .concl li { padding:3px 0 3px 20px; position:relative; font-size:14px; color:#1e293b; line-height:1.5; }
+  .concl li:before { content:"▸"; position:absolute; left:2px; color:#0284c7; }
+  .verdict-bar { background:#ecfdf5; border-left:4px solid #10b981; padding:8px 12px; margin:8px 0; font-weight:700; color:#065f46; font-size:13px; border-radius:0 6px 6px 0; }
+  .inc { border-left:3px solid #cbd5e1; padding:6px 11px; margin:5px 0; background:#fff; border-radius:0 6px 6px 0; }
+  .inc-impact { border-left-color:#dc2626; background:#fff5f5; }
+  .inc-watch  { border-left-color:#f59e0b; background:#fffdf6; }
+  .inc-ok     { border-left-color:#cbd5e1; }
+  .inc-title  { font-weight:700; font-size:13px; color:#0f172a; }
+  .inc-sum    { font-size:12px; color:#475569; margin-top:1px; line-height:1.45; }
+  .inc-tl summary { font-size:11px; color:#94a3b8; cursor:pointer; margin-top:2px; }
+  .rec li { font-size:12.5px; line-height:1.5; margin:2px 0; }
+
+  /* === 카드 핵심 요약(항상 보임) + 상세(접기) === */
+  .diag { background:#f8fafc; border-left:3px solid #3b82f6; padding:9px 13px; margin:7px 0; font-size:13px; color:#1e293b; line-height:1.55; border-radius:0 6px 6px 0; }
+  .diag.impact { border-left-color:#dc2626; background:#fff5f5; }
+  .diag.watch  { border-left-color:#f59e0b; background:#fffdf6; }
+  .diag-sum    { font-weight:600; }
+  .diag-row    { margin-top:5px; }
+  .diag-row b  { color:#7c2d12; font-weight:700; margin-right:3px; }
+  .diag-row.action { color:#7c2d12; }
+  .conf-tag    { float:right; font-size:10px; color:#94a3b8; font-weight:normal; background:#eef2f7; padding:1px 6px; border-radius:8px; }
+  .card-detail { margin-top:8px; }
+  .card-detail > summary { cursor:pointer; font-size:12px; color:#64748b; font-weight:600; padding:4px 0; }
+  .card-detail > summary:hover { color:#0284c7; }
+  .card-detail[open] > summary { margin-bottom:6px; border-bottom:1px dashed #e2e8f0; }
+
+  /* === 정상·논이슈 펼침 행 (클릭 시 lazy 차트) === */
+  .np-row > summary { list-style:none; }
+  .np-row > summary::-webkit-details-marker { display:none; }
+  .np-row > summary:hover { background:#f6fef9; }
+  .np-row .np-toggle::after { content:"▸ 펼치기"; }
+  .np-row[open] .np-toggle::after { content:"▾ 접기"; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{ title }}</h1>
+  <div class="meta">
+    <div>생성: <strong>{{ generated_at }}</strong></div>
+    <div>윈도우 길이: <strong>{{ duration_label }}</strong> / 비교 거리: <strong>{{ offset_label }}</strong>{% if compare_previous == false %} <span style="background:#fef3c7; color:#92400e; padding:2px 8px; border-radius:8px; font-size:12px; margin-left:6px;">비교 비활성 (이번 스프린트만 표시)</span>{% endif %}</div>
+    <div>이번 윈도우: <strong>{{ window.current.start }}</strong> ~ <strong>{{ window.current.end }}</strong></div>
+    <div>비교 윈도우: <strong>{{ window.previous.start }}</strong> ~ <strong>{{ window.previous.end }}</strong></div>
+  </div>
+</header>
+
+<section class="summary">
+  {# severity 분류 (2026-05-27 갱신):
+       Critical = 지표를 꼭 확인해야 함 (실 문제 / 임계 초과 / 신규 회귀)
+       Warn     = 확인 안 해도 되나 특이사항 있음 (변동은 있으나 즉시 위험 없음)
+       Info     = 이전과 비슷·동일·개선됨 (prev spike 회복 포함, 특별한 사항 없음) #}
+  {%- set _sev_label = {"crit": "Critical", "warn": "Warn", "info": "Info", "ok": "Info"} -%}
+  {# 3-단계 분류 — OK 는 Info 로 흡수 (별도 표시 안 함). #}
+  <span class="badge crit">Critical {{ summary.by_severity.crit }}</span>
+  <span class="badge warn">Warn {{ summary.by_severity.warn }}</span>
+  <span class="badge info">Info {{ summary.by_severity.info + summary.by_severity.ok }}</span>
+  {% if fetch_error_count %}<span class="badge" style="background:#e5e7eb; color:#4b5563;" title="이번 수집에서 Grafana 조회 실패(일시적 오류로 추정)한 패널. 다음 정상 수집 시 자동 복구.">⚠ 조회 안됨 {{ fetch_error_count }}</span>{% endif %}
+  <span style="color:#666; font-size:13px; align-self:center;">총 {{ summary.total_series }} 시리즈</span>
+</section>
+
+{# ===== Executive Summary — "Critical N"을 "실제론 M건"으로 증류. 색·칩으로 한눈에 스캔. ===== #}
+{% if synthesis and synthesis.one_line_conclusion %}
+<section class="exec">
+  <h2>📌 이번 스프린트 결론</h2>
+  <ul class="concl">
+    {% for c in synthesis.one_line_conclusion %}<li>{{ c | term | emph }}</li>{% endfor %}
+  </ul>
+  {% if synthesis.regression_vs_prev and synthesis.regression_vs_prev.verdict %}
+  <div class="verdict-bar">🔁 직전 대비 — {{ synthesis.regression_vs_prev.verdict }}</div>
+  {% endif %}
+
+  {% if synthesis.domain_rollup %}
+  <table style="width:100%; border-collapse:collapse; font-size:12.5px; margin:10px 0 4px; table-layout:fixed;">
+    <colgroup>
+      <col style="width:22%;"/><col style="width:8%;"/><col style="width:8%;"/><col style="width:62%;"/>
+    </colgroup>
+    <thead><tr style="background:#eef2f7; color:#475569;"><th style="padding:5px 8px; text-align:left;">도메인</th><th style="padding:5px; text-align:center;">상태</th><th style="padding:5px; text-align:center;">실영향</th><th style="padding:5px 8px; text-align:left;">핵심</th></tr></thead>
+    <tbody>
+    {% for d in synthesis.domain_rollup %}
+      <tr style="border-bottom:1px solid #eef2f7;">
+        <td style="padding:5px 8px; font-weight:600; word-break:keep-all;">{{ d.domain }}</td>
+        <td style="padding:5px; text-align:center; font-size:14px;">{{ d.status }}</td>
+        <td style="padding:5px; text-align:center;"><span class="{% if d.real_issue_count and d.real_issue_count > 0 %}num{% else %}muted{% endif %}">{{ d.real_issue_count }}</span></td>
+        <td style="padding:5px 8px; color:#475569; word-break:break-word;">{{ d.message | term }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if synthesis.incidents %}
+  <h3>🧩 사건 {{ synthesis.incidents|length }}건 <span class="muted">— 패널을 인과로 묶은 뷰 (개별 근거는 ↓ 상세 패널)</span></h3>
+  {# 실영향(user_facing) 사건을 위로 정렬 #}
+  {% for inc in synthesis.incidents|sort(attribute='user_facing', reverse=true) %}
+  {% set _ic = 'inc-impact' if inc.user_facing else ('inc-watch' if inc.severity in ['high','medium'] else 'inc-ok') %}
+  <div class="inc {{ _ic }}">
+    <div class="inc-title">
+      {% if inc.user_facing %}<span class="chip chip-impact">⚠ 실영향</span>{% else %}<span class="chip chip-ok">✓ 영향없음</span>{% endif %}
+      {{ inc.title }}
+      <span class="inc-panels muted">{% for p in inc.panel_ids %}<a href="#panel-{{ p }}" style="color:#64748b; text-decoration:none;">#{{ p }}</a>{% if not loop.last %} {% endif %}{% endfor %}</span>
+    </div>
+    <div class="inc-sum">{{ inc.summary | term | emph }}</div>
+    {% if inc.timeline %}
+    <details class="inc-tl"><summary>▸ 타임라인 {{ inc.timeline|length }}단계</summary>
+    <table style="width:100%; border-collapse:collapse; font-size:11.5px; margin-top:3px;">
+      {% for t in inc.timeline %}
+      <tr><td style="padding:2px 8px; color:#94a3b8; white-space:nowrap; vertical-align:top; width:120px;">{{ t.ts }}</td><td style="padding:2px 6px; font-weight:700; color:#0369a1; vertical-align:top; width:44px;">{{ t.role }}</td><td style="padding:2px 6px; color:#475569;">{{ t.event }}</td></tr>
+      {% endfor %}
+    </table>
+    </details>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  {% if synthesis.recommendations %}
+  <h3>🛠 조치 권고</h3>
+  <ul class="rec" style="margin:2px 0; padding-left:18px;">
+    {% for r in synthesis.recommendations %}
+    <li><span class="chip {% if r.priority=='high' %}chip-impact{% elif r.priority=='medium' %}chip-watch{% else %}chip-sev{% endif %}">{{ r.priority }}</span> <strong>{{ r.action }}</strong> <span class="muted">— {{ r.rationale }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if synthesis.regression_vs_prev and (synthesis.regression_vs_prev.resolved_from_prev or synthesis.regression_vs_prev.chronic) %}
+  <details style="margin-top:8px;"><summary style="cursor:pointer; color:#64748b; font-weight:600; font-size:12px;">▸ 직전 대비 상세 (회복 / 만성)</summary>
+    {% if synthesis.regression_vs_prev.resolved_from_prev %}<div style="margin:6px 0;"><strong style="color:#16a34a;">🔻 회복:</strong> <span style="font-size:12.5px; color:#475569;">{{ synthesis.regression_vs_prev.resolved_from_prev | join(' · ') | term }}</span></div>{% endif %}
+    {% if synthesis.regression_vs_prev.chronic %}<div style="margin:6px 0;"><strong style="color:#64748b;">➡️ 만성:</strong> <span style="font-size:12.5px; color:#475569;">{{ synthesis.regression_vs_prev.chronic | join(' · ') | term }}</span></div>{% endif %}
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if root_cause and root_cause.enabled %}
+{# raw 로그 카테고리 합산 — 카드별 '발생 카테고리' 표와 중복이라 접어둠 (피로 감소) #}
+<details style="margin:8px 0;"><summary style="cursor:pointer; font-size:12.5px; color:#7f1d1d; font-weight:600;">🔥 ERROR 원인 카테고리 합산 (raw {{ root_cause.total_logs }}건 · {{ root_cause.affected_panels }}패널) — 펼치기</summary>
+  <div style="padding:6px 2px;">
+    {% for cat in root_cause.overall %}
+    <span style="display:inline-block; margin:3px 4px 3px 0; background:#fff; border:1px solid #fecaca; padding:2px 8px; border-radius:14px; font-size:11.5px;"><strong>{{ cat.name }}</strong> {{ cat.count }}</span>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+
+{# ===== 여기서부터 상세 영역 — 배포 이벤트 + 도메인별 패널 이슈 분석 ===== #}
+<section style="margin:24px 0 8px; border-top:3px solid #cbd5e1; padding-top:14px;">
+  <h2 style="margin:0; color:#475569;">📋 상세 분석</h2>
+  <div style="color:#94a3b8; font-size:13px; margin-top:4px;">배포 이벤트와 도메인별 패널 진단 — 위 요약의 근거 자료입니다. 필요한 항목만 펼쳐 보세요.</div>
+</section>
+
+{# 2주 배포 이력 통합 표 (상세 영역 최상단) #}
+{% if deploys_all %}
+<section style="margin:12px 0;">
+  <details><summary style="cursor:pointer; font-weight:600; color:#065f46; font-size:14px;">🚀 2주 배포 이력 ({{ deploys_all|length }}건)</summary>
+  <table style="width:100%; border-collapse:collapse; font-size:12px; margin-top:6px;">
+    <thead><tr style="background:#f0fdf4;"><th style="padding:5px 8px; text-align:left;">시각</th><th style="padding:5px 8px; text-align:left;">서비스</th><th style="padding:5px 8px; text-align:left;">PR</th><th style="padding:5px 8px; text-align:left;">내용</th></tr></thead>
+    <tbody>
+    {% for d in deploys_all %}
+    <tr style="border-bottom:1px solid #dcfce7;"><td style="padding:4px 8px; color:#64748b; white-space:nowrap;">{{ d.ts }}</td><td style="padding:4px 8px;">{{ d.repo }}</td><td style="padding:4px 8px;">{% if d.pr and d.repo_full %}<a href="https://github.com/teampetfriends/{{ d.repo_full }}/pull/{{ d.pr }}" target="_blank" rel="noopener noreferrer">#{{ d.pr }}</a>{% elif d.pr %}#{{ d.pr }}{% endif %}</td><td style="padding:4px 8px; color:#334155;">{{ d.title }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </details>
+</section>
+{% endif %}
+
+{% for group_name, group_series in groups.items() %}
+{# severity 별 카드 수 — summary 헤더에 배지로 표시 #}
+{% set _crit_n = group_series | selectattr('highest_severity', 'eq', 'crit') | list | length %}
+{% set _warn_n = group_series | selectattr('highest_severity', 'eq', 'warn') | list | length %}
+{% set _info_n = group_series | selectattr('highest_severity', 'eq', 'info') | list | length %}
+{% set _ok_n   = group_series | selectattr('highest_severity', 'eq', 'ok')   | list | length %}
+{# featured(부각) 카드가 있는 섹션만 자동 펼침 — 전부 논이슈로 강등된 섹션은 접어둔다. #}
+{% set _featured_n = group_series | selectattr('featured') | list | length %}
+<details class="group-section" id="section-{{ loop.index }}" {% if _featured_n %}open{% endif %} style="margin-top:24px; border-top:1px solid #ddd; padding-top:8px;">
+  <summary style="cursor:pointer; list-style:none; padding:8px 4px;">
+    <h2 style="display:inline-block; margin:0; padding:0; border:0;">
+      {{ group_name }}
+      <small style="font-weight:normal; color:#666;">({{ group_series|length }})</small>
+      {% if _crit_n %} <span class="badge crit" style="margin-left:8px;">Critical {{ _crit_n }}</span>{% endif %}
+      {% if _warn_n %} <span class="badge warn" style="margin-left:6px;">Warn {{ _warn_n }}</span>{% endif %}
+      {% if _info_n or _ok_n %} <span class="badge info" style="margin-left:6px;">Info {{ _info_n + _ok_n }}</span>{% endif %}
+      {% if _ok_n   %} <span class="badge ok"   style="margin-left:6px;">OK {{ _ok_n }}</span>{% endif %}
+      {% if not _featured_n %}{% if _crit_n or _warn_n %}<span style="font-size:11px; color:#16a34a; margin-left:8px; font-weight:600;">✅ 확인 필요 이슈 없음 — 지표 이상 {{ _crit_n + _warn_n }}건은 분석결과 논이슈(아래 표)</span>{% else %}<span style="font-size:11px; color:#16a34a; margin-left:8px; font-weight:600;">✅ 전부 정상 — 클릭해 확인</span>{% endif %}{% endif %}
+      <span class="hint-closed" style="font-size:11px; color:#94a3b8; margin-left:10px;">▸ 클릭해서 펼치기</span><span class="hint-open" style="font-size:11px; color:#94a3b8; margin-left:10px;">▾ 클릭해서 접기</span>
+    </h2>
+  </summary>
+
+  {# 🚀 이 섹션 관련 배포 이벤트 — 섹션당 1회만 (패널마다 반복 안 함). 차트 세로선/PR배지와 대응. #}
+  {% set _secdep = section_deploys.get(group_name) %}
+  {% if _secdep and (_secdep.current or _secdep.previous) %}
+  <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:8px 12px; margin:6px 0 12px; font-size:12px;">
+    <strong style="color:#065f46;">🚀 이 섹션 배포 이벤트</strong>
+    <span style="color:#94a3b8; font-weight:normal;">— 아래 각 차트의 세로선·PR배지와 대응</span>
+    {% for d in _secdep.current %}
+    <div style="padding:2px 0; line-height:1.5;">
+      <span style="color:#065f46;">🚀</span>
+      {% if d.pr and d.repo_full %}<a href="https://github.com/teampetfriends/{{ d.repo_full }}/pull/{{ d.pr }}" target="_blank" rel="noopener noreferrer" style="color:#047857; font-weight:700;">PR #{{ d.pr }}</a>{% elif d.pr %}<span style="font-weight:700;">PR #{{ d.pr }}</span>{% else %}<span>배포</span>{% endif %}
+      <span style="color:#94a3b8;"> · {{ d.ts }}</span>
+      {% if d.title %}<span style="color:#334155;"> — {{ d.title }}</span>{% endif %}
+    </div>
+    {% endfor %}
+    {% if _secdep.previous %}
+    <div style="margin-top:6px; padding-top:5px; border-top:1px dashed #d1d5db; color:#6b7280;">
+      <span style="font-size:11px; font-weight:600;">지난 스프린트 (차트 점선):</span>
+      {% for d in _secdep.previous %}
+      <div style="padding:2px 0; line-height:1.5;">
+        {% if d.pr and d.repo_full %}<a href="https://github.com/teampetfriends/{{ d.repo_full }}/pull/{{ d.pr }}" target="_blank" rel="noopener noreferrer" style="color:#6b7280; font-weight:700;">PR #{{ d.pr }}</a>{% elif d.pr %}<span style="font-weight:700;">PR #{{ d.pr }}</span>{% else %}배포{% endif %}
+        <span> · {{ d.ts }}</span>
+        {% if d.title %} — {{ d.title }}{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {# 🔍 도메인 ERROR 원인 섹션은 제거됨 — 각 ERROR/WARN Log 카드의 '📊 발생 카테고리' 표가 동일/더 디테일한 정보 제공 #}
+
+  {# 카드 분리: 이슈(crit/warn)는 풀 카드로 집중 노출, 논이슈(info/ok)는 하단 요약표로 압축.
+     (사용자 피드백 2026-06-17: 이슈 집중 / 논이슈는 요약만 / 텍스트 다이어트) #}
+  {# featured = 부각 카드(실영향·판단보류·진단전 crit/warn). '논이슈' 판정 카드는 severity 무관 요약표로 강등. #}
+  {% set _issue_cards = group_series | selectattr('featured') | list %}
+  {% set _normal_cards = group_series | rejectattr('featured') | list %}
+  {% if not _issue_cards %}
+  <div style="color:#16a34a; font-size:13px; margin:4px 0 8px;">✓ 확인이 필요한 이슈 없음{% if _crit_n or _warn_n %} — 지표 Critical/Warn {{ _crit_n + _warn_n }}건은 분석결과 논이슈로 낮춤{% endif %}. 아래는 정상·논이슈 요약입니다.</div>
+  {% endif %}
+
+  {% for card in _issue_cards %}
+    {# 모든 카드 기본 접힘. severity 는 배지 색상/필터 용도로만 사용.
+       정상 수치(info/ok)는 진단 박스(관찰된 사실/추정 원인)도 표시하지 않음. #}
+    {% set _is_normal = card.highest_severity in ('info', 'ok', 'normal') %}
+    <article class="series-card sev-{{ card.highest_severity }}{% if card.fetch_error %} fetch-error{% elif card.known_noise %} known-noise{% elif card.verdict and card.verdict.user_impact == '없음' %} no-issue{% endif %}" id="panel-{{ card.panel_id }}">
+      <details style="margin:0;" open>
+        <summary class="series-head" style="cursor:pointer; list-style:none;">
+          <div>
+            <div class="series-title">
+              {{ card.title }}
+              {% if card.series_count > 1 %}
+                <small style="color:#666; font-weight:normal; margin-left:6px;">({{ card.series_count }} 시리즈)</small>
+              {% endif %}
+              <small class="hint-closed" style="color:#94a3b8; font-weight:normal; margin-left:8px; font-size:11px;">▸ 클릭해서 펼치기</small><small class="hint-open" style="color:#94a3b8; font-weight:normal; margin-left:8px; font-size:11px;">▾ 클릭해서 접기</small>
+            </div>
+            <div class="series-subtitle">patrn #{{ card.panel_id }}</div>
+          </div>
+          <div>
+            {# 조회 실패(대시보드 일시 오류 등)면 등급 대신 '조회 안됨' 을 최우선 표시 — 지표가 없어 판정 불가. #}
+            {% if card.fetch_error %}
+              <span title="이번 수집에서 Grafana 조회 실패(일시적 오류로 추정) — 지표 없음{% if card.fetch_error_msg %}&#10;{{ card.fetch_error_msg }}{% endif %}" style="background:#e5e7eb; color:#4b5563; padding:2px 9px; border-radius:8px; font-size:11px; font-weight:700;">⚠ 조회 안됨</span>
+            {% elif card.verdict and card.verdict.user_impact == '없음' %}
+              <span title="지표 등급(분석 결과 논이슈로 레벨 낮춤)" style="background:#eef2f7; color:#64748b; padding:1px 7px; border-radius:8px; font-size:10px;">지표 {{ _sev_label.get(card.highest_severity, card.highest_severity | capitalize) }}</span>
+            {% else %}
+              <span class="badge {{ card.highest_severity }}">{{ _sev_label.get(card.highest_severity, card.highest_severity | capitalize) }}</span>
+            {% endif %}
+            {# 우선순위: 사용자 확정 노이즈(known_noise) → 노란색 '확인된 노이즈'(빨강 아님).
+               그 다음 ERROR/5XX 는 1건이라도 무조건 확인 대상 → 빨강 강조. #}
+            {% if card.fetch_error %}
+              {# 조회 실패 패널은 데이터가 없어 ERROR/5XX·논이슈 등 추가 배지를 붙이지 않는다(오해 방지). #}
+            {% elif card.known_noise %}
+              <span title="config/known_noise.yaml — 사용자가 영향없음으로 확정한 패턴" style="background:#fef3c7; color:#92400e; padding:2px 8px; border-radius:8px; font-size:11px; font-weight:700; margin-left:4px;">✓ 확인된 노이즈</span>
+            {% elif card.is_error_panel %}
+              {% if card.verdict and card.verdict.user_impact == '있음' %}<span style="background:#fecaca; color:#991b1b; padding:2px 8px; border-radius:8px; font-size:11px; font-weight:700; margin-left:4px;">⚠ 실영향</span>
+              {% else %}<span style="background:#fee2e2; color:#991b1b; padding:2px 8px; border-radius:8px; font-size:11px; font-weight:700; margin-left:4px;">⚠ ERROR/5XX 발생 — 확인</span>{% endif %}
+            {% elif card.verdict %}
+              {% if card.verdict.user_impact == '있음' %}<span style="background:#fecaca; color:#991b1b; padding:2px 8px; border-radius:8px; font-size:11px; font-weight:700; margin-left:4px;">⚠ 실영향</span>
+              {% elif card.verdict.user_impact == '판단보류' %}<span style="background:#fef3c7; color:#92400e; padding:2px 8px; border-radius:8px; font-size:11px; font-weight:700; margin-left:4px;">판단보류</span>
+              {% elif not card.verdict.is_real_issue %}<span style="background:#dcfce7; color:#166534; padding:2px 8px; border-radius:8px; font-size:11px; font-weight:700; margin-left:4px;">✓ 논이슈</span>{% endif %}
+            {% endif %}
+          </div>
+        </summary>
+
+        {% if card.fetch_error %}
+        <div class="fetch-error-note">
+          ⚠ <b>이번 수집에서 조회되지 않은 패널입니다.</b> 대시보드 일시적 조회 오류로 추정되며, 이번 리포트에서는 지표·비교를 생략합니다. 다음 정상 수집 시 자동 복구됩니다.
+          {% if card.fetch_error_msg %}<div style="margin-top:6px; color:#9ca3af; font-size:11px; font-family:monospace; word-break:break-all;">{{ card.fetch_error_msg }}</div>{% endif %}
+        </div>
+        {% endif %}
+
+        {# ===== 핵심 요약 (항상 보임): 요약 · 원인 · 조치 3줄. 나머지는 아래 '상세'로 접음. ===== #}
+        {% set ad = card.agent_diagnosis %}
+        {% if ad %}
+        {% set _dc = 'watch' if card.known_noise else ('impact' if (card.verdict and card.verdict.user_impact == '있음') else ('watch' if (card.verdict and card.verdict.user_impact == '판단보류') else '')) %}
+        <div class="diag {{ _dc }}">
+          <span class="conf-tag">신뢰도 {{ ad.confidence }}</span>
+          <div class="diag-sum">🎯 {{ ad.summary | term | emph }}</div>
+          {% if ad.root_cause_inference %}<div class="diag-row"><b>원인</b>{{ ad.root_cause_inference | term | emph }}</div>{% endif %}
+          {% if card.verdict and card.verdict.recommendation %}<div class="diag-row action"><b>🛠 조치</b>{{ card.verdict.recommendation | term | emph }}</div>{% endif %}
+          {# 논이슈/확인된 노이즈 — 왜 영향없는지 한 줄 사유 (Critical/Warn 이라도 카드는 표시하되 사유 명시). #}
+          {% if card.verdict and card.verdict.is_real_issue == false and card.verdict.measurement_caveat %}
+          <div class="diag-row" style="color:#15803d;"><b style="color:#15803d;">✓ 논이슈</b>{{ card.verdict.measurement_caveat | term }}</div>
+          {% endif %}
+        </div>
+        {% elif card.diagnosis %}
+        <div style="background:#fffbeb; border-left:3px solid #f59e0b; padding:8px 12px; margin:7px 0; font-size:13px; color:#92400e;">
+          <span style="font-size:11px;">⚠ 휴리스틱 분석 (agent 진단 없음 — /monitoring-diagnose 실행 시 갱신)</span><br/>{{ card.diagnosis | safe }}
+        </div>
+        {% endif %}
+
+        {# ===== 상세 (접기): 지표설명 · 근거 · 코드 · 이전대비 · 로그 카테고리 · trace · 통계 · 차트 ===== #}
+        <details class="card-detail">
+          <summary>▸ 근거 · 로그 카테고리 · trace · 통계 · 차트 상세</summary>
+
+          {% if card.description %}
+          <div style="background:#f8fafc; border-left:3px solid #94a3b8; padding:6px 10px; margin:6px 0; font-size:12px; color:#475569; line-height:1.5;">
+            <strong style="color:#334155;">ⓘ 지표 의미:</strong> {{ card.description | term }}
+          </div>
+          {% endif %}
+
+          {% if ad and ad.evidence %}
+          <div style="background:#eff6ff; border-left:3px solid #93c5fd; padding:8px 12px; margin:6px 0; font-size:12.5px; color:#1e3a8a;">
+            <strong style="color:#0c4a6e;">관찰된 사실</strong>
+            <ul style="margin:4px 0 0 18px; padding:0;">{% for e in ad.evidence %}<li>{{ e | term | emph }}</li>{% endfor %}</ul>
+          </div>
+          {% endif %}
+          {% if ad and ad.code_referenced %}
+          <div style="font-size:11px; color:#475569; margin:6px 0; word-break:break-all;">📌 참조 코드: <code>{{ ad.code_referenced | join("  ·  ") }}</code></div>
+          {% endif %}
+
+          {% if card.sprint_comparison %}
+          <div style="margin:6px 0; padding:6px 10px; background:#fff; border:1px solid #bfdbfe; border-radius:5px; font-size:12px; color:#1e3a8a;">
+            <strong style="color:#1e40af;">📊 이전 스프린트 대비:</strong>
+            <span style="font-weight:700;">{{ card.sprint_comparison.icon }} {{ card.sprint_comparison.verdict }}</span>
+            <span style="color:#475569;"> — {{ card.sprint_comparison.note | term }}</span>
+          </div>
+          {% endif %}
+          {% if card.verdict and card.verdict.measurement_caveat %}
+          <div style="margin:6px 0; font-size:12px; color:#b45309;">⚠️ 측정 한계: {{ card.verdict.measurement_caveat | term }}</div>
+          {% endif %}
+
+        {# ERROR/WARN Log 카테고리 breakdown — "어떤 에러가 / 추정 원인 / 어디서 / 어떤 메시지 / Tempo·logs 링크" 한 표로 #}
+        {% if card.log_breakdown %}
+        <div style="background:{% if card.known_noise %}#fffbeb{% else %}#fef2f2{% endif %}; border-left:3px solid {% if card.known_noise %}#f59e0b{% else %}#ef4444{% endif %}; padding:8px 12px; margin:8px 0; font-size:12px; color:{% if card.known_noise %}#92400e{% else %}#7f1d1d{% endif %};">
+          <strong>📊 발생 카테고리 (raw 로그 패턴 분류){% if card.known_noise %} <span style="font-weight:normal; color:#b45309;">— ✓ 확인된 노이즈(영향없음)</span>{% endif %}</strong>
+          {% if card.log_total_current is not none %}
+          <span style="margin-left:8px; font-weight:normal;">
+            <span style="color:#475569;">분석 윈도우 전체 발생{% if card.log_total_source %} ({{ card.log_total_source }}){% endif %}:</span>
+            <strong style="color:#7f1d1d;">{{ '{:,}'.format(card.log_total_current) }}건</strong>
+            {% if card.log_total_previous is not none %}
+              <span style="color:#94a3b8;">(지난 윈도우 {{ '{:,}'.format(card.log_total_previous) }}건)</span>
+            {% elif card.log_total_previous_expired %}
+              <span style="color:#b45309;" title="OpenSearch 로그 보관주기(~9일)가 비교 윈도우보다 짧아 직전 스프린트 인덱스가 삭제됨. '0건'이 아니라 조회 불가.">(지난 윈도우: 보관 만료 — 조회 불가 ⚠️)</span>
+            {% endif %}
+          </span>
+          {% endif %}
+          {# 진단 근거 규모 공개.
+             ⚠️ 지표(ALB/OpenSearch 총량)와 raw 로그 수가 다른 이유는 패널 종류마다 다르다 —
+                · 5XX : 앱 로그에 존재하는 건 전량 적재된다(저볼륨). ALB 지표와의 차이는
+                        LB 계층에서 종료돼(502·503·504·타겟 unhealthy) 앱 로그 자체가 없는 요청.
+                        → '일부만 봤다'가 아니라 '볼 수 있는 건 다 봤다'. (2026-07-24 OpenSearch 실측 검증:
+                          order 5xx OpenSearch 163건 = 적재 163건, user 5xx 2건 = 적재 2건)
+                · 4XX/WARN : 고볼륨(수만 건)이라 피크 구간 최대 500건 표본만 적재하는 정책.
+                        → 이때만 '표본 기반 진단'이 맞다. #}
+          {% if card.raw_captured is not none and card.log_total_current %}
+            {% set _cov = (card.raw_captured * 100 // card.log_total_current) %}
+            {% set _is_5xx = '5XX' in card.title or '5xx' in card.title %}
+            <div style="margin-top:5px; font-size:11px; font-weight:normal; color:{% if card.raw_captured == 0 or (not _is_5xx and _cov < 50) %}#b45309{% else %}#64748b{% endif %};">
+              🔎 진단 근거: raw 로그 <b>{{ '{:,}'.format(card.raw_captured) }}건</b> 확보 / 지표 {{ '{:,}'.format(card.log_total_current) }}건 ({{ _cov }}%)
+              {%- if card.raw_captured == 0 %} — ⛔ <b>raw 로그가 없어 원인 분석 불가</b>입니다(수집 제외 정책 또는 인덱스 매칭 실패). 지표 추세로만 판단했습니다.
+              {%- elif _is_5xx %} — ✅ <b>앱 로그에 남은 5xx 는 전량 확보</b>했습니다. 지표와의 차이는 LB 계층에서 종료돼(502·503·504·타겟 unhealthy) <b>앱 로그가 존재하지 않는</b> 요청이라 수집 대상이 아닙니다.
+              {%- elif _cov < 50 %} — ⚠️ 고볼륨이라 <b>피크 구간 최대 500건 표본</b>만 적재했습니다(4XX/WARN 정책). 전체가 아닌 표본 기반 진단입니다.
+              {%- endif %}
+            </div>
+          {% endif %}
+          <table style="width:100%; margin-top:6px; font-size:12px; border-collapse:collapse; table-layout:fixed;">
+            <colgroup>
+              <col style="width:24%;"/>
+              <col style="width:10%;"/>
+              <col style="width:33%;"/>
+              <col style="width:33%;"/>
+            </colgroup>
+            <thead>
+              <tr style="background:#fee2e2;">
+                <th style="text-align:center; padding:5px 6px;">카테고리</th>
+                <th style="text-align:center; padding:5px 6px;">건수 / trace</th>
+                <th style="text-align:center; padding:5px 6px;">발생 위치 (logger · url · task)</th>
+                <th style="text-align:center; padding:5px 6px;">대표 메시지</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in card.log_breakdown %}
+              <tr style="border-top:1px solid #fecaca; vertical-align:middle;">
+                <td style="padding:6px; text-align:center; word-break:break-word;">
+                  <div style="font-family:monospace; font-weight:600; color:#991b1b;">{{ row.category }}</div>
+                  {% if row.inferred_cause %}
+                  <div style="margin-top:4px; font-size:11px; color:#475569; line-height:1.45; text-align:left;">
+                    ↳ {{ row.inferred_cause }}
+                  </div>
+                  {% endif %}
+                </td>
+                <td style="padding:6px; text-align:center; font-variant-numeric:tabular-nums; white-space:nowrap;">
+                  <div style="font-size:14px; font-weight:600; color:#7f1d1d;">{{ row.count }}{% if row.has_truncated %}<span title="이 카테고리의 spike 윈도우 중 일부가 OpenSearch size limit 으로 잘림 — 실제 발생량은 이 숫자 이상" style="color:#f59e0b; margin-left:2px;">↑</span>{% endif %}</div>
+                  {% if row.sample_trace_url or row.sample_opensearch_url or row.trace_url_skipped_reason %}
+                  <div style="margin-top:3px; line-height:1.6;">
+                    {% if row.sample_trace_url %}
+                    <a href="{{ row.sample_trace_url }}" target="_blank" rel="noopener noreferrer"
+                       title="Grafana Tempo 에서 trace 보기 (trace 시각 ±1h 범위)"
+                       style="display:inline-block; padding:1px 6px; background:#fff; border:1px solid #fca5a5; border-radius:3px; color:#dc2626; text-decoration:none; font-size:10px;">
+                      🔗 Tempo
+                    </a>
+                    {% elif row.trace_url_skipped_reason == 'retention_expired' %}
+                    <span title="trace 발생 시각이 Tempo retention(보통 7일) 밖 — Tempo 에서 조회 불가"
+                          style="display:inline-block; padding:1px 6px; background:#f3f4f6; border:1px solid #d1d5db; border-radius:3px; color:#6b7280; font-size:10px;">
+                      🕘 trace 만료
+                    </span>
+                    {% endif %}
+                    {% if row.sample_opensearch_url %}
+                    <a href="{{ row.sample_opensearch_url }}" target="_blank" rel="noopener noreferrer"
+                       title="OpenSearch Dashboards 에서 raw 로그 검색"
+                       style="display:inline-block; padding:1px 6px; background:#fff; border:1px solid #93c5fd; border-radius:3px; color:#1d4ed8; text-decoration:none; font-size:10px;">
+                      🔍 logs
+                    </a>
+                    {% endif %}
+                  </div>
+                  {% endif %}
+                </td>
+                <td style="padding:6px; text-align:center; color:#475569; font-size:11px; word-break:break-all;">
+                  {% if row.logger %}<div title="{{ row.logger_full }}"><span style="color:#888;">logger:</span> <code style="background:#fff; padding:0 4px; border-radius:3px;">{{ row.logger }}</code></div>{% endif %}
+                  {% if row.url %}<div style="margin-top:3px;"><span style="color:#888;">url:</span> <code style="background:#fff; padding:0 4px; border-radius:3px;">{{ row.url[:90] }}</code></div>{% endif %}
+                  {% if row.sample_trace_id %}
+                  <div style="margin-top:3px;">
+                    <span style="color:#888;">trace_id:</span>
+                    <code style="background:#fff; padding:0 4px; border-radius:3px; font-size:10px;">{{ row.sample_trace_id }}</code>
+                  </div>
+                  {% endif %}
+                </td>
+                <td style="padding:6px; text-align:center; color:#374151;">
+                  <span style="background:#fff; padding:2px 6px; border-radius:3px; font-size:11px; font-family:monospace; word-break:break-word; white-space:normal; display:inline-block; max-width:100%; line-height:1.5;">{{ row.sample[:120] }}{% if row.sample|length > 120 %}…{% endif %}</span>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+
+        {# 🔗 외부 호출 실패 대상 — '5xx 외부 시스템 오류' 가 어느 시스템에서 몇 건인지 분리.
+           WebClientHelper 로그엔 대상 URL 이 없어 trace stack 의 Reactor checkpoint 를 파싱한 결과. #}
+        {% if card.upstream_failures %}
+        <div style="background:#fff7ed; border-left:3px solid #ea580c; padding:8px 12px; margin:8px 0; font-size:12px; color:#7c2d12;">
+          <strong>🔗 외부 호출 실패 대상 (upstream)</strong>
+          <span style="color:#9a3412; font-weight:normal; font-size:11px;">— 어느 시스템·경로에서 몇 건인지 · 대표 trace 기준</span>
+          <table style="width:100%; margin-top:6px; font-size:12px; border-collapse:collapse; table-layout:fixed;">
+            <colgroup><col style="width:8%"><col style="width:30%"><col style="width:34%"><col style="width:20%"><col style="width:8%"></colgroup>
+            <thead><tr style="color:#9a3412; text-align:left;">
+              <th>상태</th><th>대상 시스템</th><th>경로</th><th>예외 메시지</th><th style="text-align:center;">건수</th>
+            </tr></thead>
+            <tbody>
+              {% for u in card.upstream_failures %}
+              <tr style="border-top:1px solid #fed7aa;">
+                <td><b style="color:#c2410c;">{{ u.status }}</b></td>
+                <td style="word-break:break-all;"><b>{{ u.host }}</b></td>
+                <td style="word-break:break-all; color:#7c2d12;">{{ u.method }} {{ u.path }}</td>
+                <td style="color:#9a3412; word-break:break-word;">{{ u.reason or '—' }}</td>
+                <td style="text-align:center;"><b>{{ u.count }}</b></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+
+        {# 🔬 원인 추적 (trace 심층) — 위 '발생 카테고리'(실제 발생)와 물리적으로 분리.
+           reader 가 trace 원인 맥락을 '발생 카테고리' 로 착각하지 않도록 별도 박스·다른 색. #}
+        {% if card.trace_breakdown %}
+        <div style="background:#eff6ff; border-left:3px solid #3b82f6; padding:8px 12px; margin:8px 0; font-size:12px; color:#1e3a5f;">
+          <strong>🔬 원인 추적 (trace 심층)</strong>
+          <span style="color:#94a3b8; font-weight:normal; font-size:11px;">— 발생 건수가 아니라, 대표 trace를 역추적한 <b>원인 맥락</b></span>
+          <table style="width:100%; margin-top:6px; font-size:12px; border-collapse:collapse; table-layout:fixed;">
+            <colgroup><col style="width:34%;"/><col style="width:13%;"/><col style="width:13%;"/><col style="width:40%;"/></colgroup>
+            <thead>
+              <tr style="border-bottom:1px solid #bfdbfe;">
+                <th style="text-align:left; padding:5px 6px;">원인 카테고리 (trace 기준)</th>
+                <th style="text-align:center; padding:5px 6px;">trace 수</th>
+                <th style="text-align:center; padding:5px 6px;">로그 수</th>
+                <th style="text-align:left; padding:5px 6px;">대표 메시지</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for t in card.trace_breakdown %}
+              <tr style="border-bottom:1px solid #eff6ff;">
+                <td style="padding:5px 6px; font-family:monospace; font-weight:600; color:#1d4ed8;">{{ t.category }}</td>
+                <td style="padding:5px 6px; text-align:center;">{{ t.traces }}</td>
+                <td style="padding:5px 6px; text-align:center; color:#64748b;">{{ t.logs }}</td>
+                <td style="padding:5px 6px;"><span style="font-family:monospace; font-size:11px; word-break:break-word;">{{ t.sample[:110] }}{% if t.sample|length > 110 %}…{% endif %}</span></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+
+        {% if card.chart_html %}
+        <div class="chart">{{ card.chart_html | safe }}</div>
+        {% endif %}
+
+        {# 배포 이벤트 목록은 패널마다 반복하지 않고 섹션 헤더 아래에 1회만 표시(아래 section_deploys).
+           차트의 세로선 + PR번호 배지는 패널별로 그대로 유지된다. #}
+
+      {% set _is_slow = 'Slow API' in card.title %}
+      {% if _is_slow %}<div style="font-size:11px; color:#94a3b8; margin:2px 0;">※ 단위 <b>초</b> (전 Slow API 통일). 값 = 각 5분 구간의 <b>최대 응답시간</b> 중 임계(1초/0.5초) 초과분만 sparse 기록. '이번 평균'은 <b>그 느린 구간들의 평균</b>이라 전체 평균 응답시간이 아님 — 실제는 <b>(건수·최대)</b>로 판단. 집계 구간이 5분 고정이라 Grafana 대시보드(조회 범위에 따라 $__interval 자동 변동)의 값과 다를 수 있음.</div>{% endif %}
+      <table class="numtbl">
+        <thead><tr><th>시리즈</th><th>{% if _is_slow %}이번 (건수·최대){% else %}이번 평균{% endif %}</th><th>지난 평균</th><th>평균 변화</th><th>최대 변화</th><th>이상시점</th></tr></thead>
+        <tbody>
+          {% for row in card.stat_table %}
+          <tr>
+            <td>
+              <span class="badge {{ row.severity }}" style="font-size:10px; padding:1px 6px;">{{ row.severity }}</span>
+              <strong>{{ row.label }}</strong>
+            </td>
+            <td>{{ row.cur_mean }}{% if _is_slow and row.cur_count is not none %} <span style="color:#94a3b8;">({{ row.cur_count }}건·최대 {{ row.cur_max }})</span>{% endif %}</td>
+            <td>{{ row.prev_mean }}</td>
+            <td class="{{ row.mean_pct_class }}">{{ row.mean_pct }}</td>
+            <td class="{{ row.max_pct_class }}">{{ row.max_pct }}</td>
+            <td>{{ row.anomaly_count if row.anomaly_count > 0 else "-" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+      {% if card.flags_summary %}
+      <details style="margin-top:8px;">
+        <summary style="cursor:pointer; color:#555; font-size:12px;">⚑ 적용된 룰 ({{ card.flags_summary | length }})</summary>
+        <ul class="flag-list">
+          {% for f in card.flags_summary %}
+          <li>{{ f.message | term }} <span class="flag-rule">[{{ f.rule }} / {{ f.severity }}]</span></li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+
+      {% if card.correlated_anomalies %}
+      <div class="correlate">
+        <h4>🔗 동시 이상 발생 (원인 후보)</h4>
+        <ul>
+          {% for c in card.correlated_anomalies[:6] %}
+          <li>
+            <strong>{{ c.candidate_title }}</strong>
+            — overlap {{ c.overlap_count }}건
+            <span class="flag-rule">[{{ c.rule_id }}]</span>
+            <div style="color:#475569; font-size:12px;">↳ {{ c.rationale | term }}</div>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+        </details>{# /card-detail 상세 닫기 #}
+      </details>
+    </article>
+  {% endfor %}
+
+  {# 정상·논이슈(info/ok) — 각 행 클릭하면 이번/이전 스프린트 차트가 펼쳐짐(lazy 렌더). 한 줄 요약 포함. #}
+  {% if _normal_cards %}
+  <div style="margin:12px 0 4px;">
+    <div style="color:#166534; font-weight:600; font-size:13px; margin-bottom:5px;">✓ 정상·논이슈 {{ _normal_cards|length }}건 — 각 행 클릭하면 이번/이전 스프린트 차트가 펼쳐집니다</div>
+    <div style="display:grid; grid-template-columns:38% 14% 36% 12%; background:#f0fdf4; font-size:11px; color:#475569; font-weight:600; padding:4px 8px; border-radius:4px 4px 0 0;">
+      <div>패널</div><div style="text-align:center;">상태</div><div>이전 스프린트 대비</div><div style="text-align:center;">차트</div>
+    </div>
+    {% for card in _normal_cards %}
+    <details class="np-row" style="border-bottom:1px solid #dcfce7;">
+      <summary style="display:grid; grid-template-columns:38% 14% 36% 12%; align-items:center; padding:5px 8px; font-size:12px; cursor:pointer;">
+        <div style="color:#334155; word-break:break-word;">{{ card.title }}{% if card.series_count > 1 %} <span style="color:#94a3b8;">({{ card.series_count }})</span>{% endif %}</div>
+        <div style="text-align:center; white-space:nowrap;">
+          {% if card.fetch_error %}<span title="이번 수집에서 Grafana 조회 실패(일시적 오류로 추정){% if card.fetch_error_msg %}&#10;{{ card.fetch_error_msg }}{% endif %}" style="background:#e5e7eb; color:#4b5563; padding:1px 7px; border-radius:8px; font-size:10px; font-weight:700;">⚠ 조회 안됨</span>
+          {% elif card.highest_severity == 'ok' %}<span style="background:#dcfce7; color:#166534; padding:1px 7px; border-radius:8px; font-size:10px; font-weight:700;">✅ 정상</span>
+          {% elif card.verdict and card.verdict.is_real_issue == false and card.highest_severity in ['crit', 'warn'] %}<span style="background:#dcfce7; color:#166534; padding:1px 7px; border-radius:8px; font-size:10px; font-weight:700;">✓ 논이슈</span><span style="color:#94a3b8; font-size:10px;"> 지표 {{ _sev_label.get(card.highest_severity) }}</span>
+          {% else %}<span class="badge info" style="font-size:10px; padding:1px 7px;">{{ _sev_label.get(card.highest_severity, 'Info') }}</span>{% endif %}
+        </div>
+        <div style="color:#475569; word-break:break-word;">{% if card.fetch_error %}<span style="color:#9ca3af;">— 조회 실패 (일시적, 다음 수집 시 복구)</span>{% elif card.sprint_comparison %}{{ card.sprint_comparison.icon }} {{ card.sprint_comparison.verdict }}{% if card.sprint_comparison.note %} <span style="color:#94a3b8;">— {{ card.sprint_comparison.note | term }}</span>{% endif %}{% else %}—{% endif %}</div>
+        <div style="text-align:center; color:#16a34a; font-size:11px;"><span class="np-toggle"></span></div>
+      </summary>
+      <div style="padding:2px 10px 10px;">
+        {% if card.fetch_error %}
+          <div class="fetch-error-note">⚠ 이번 수집에서 조회되지 않은 패널입니다 — 대시보드 일시적 조회 오류로 추정. 다음 정상 수집 시 자동 복구됩니다.{% if card.fetch_error_msg %}<div style="margin-top:6px; color:#9ca3af; font-size:11px; font-family:monospace; word-break:break-all;">{{ card.fetch_error_msg }}</div>{% endif %}</div>
+        {% elif card.chart_json %}
+          <div class="np-chart"><script type="application/json">{{ card.chart_json | safe }}</script></div>
+        {% elif card.chart_html %}
+          {# 이슈카드로 차트(eager)를 이미 만든 패널이 강등된 경우 — 그대로 표시. #}
+          <div class="chart">{{ card.chart_html | safe }}</div>
+        {% else %}
+          <div style="font-size:11px; color:#94a3b8; padding:6px 0;">차트 데이터 없음</div>
+        {% endif %}
+        {% if card.grafana_url %}<a href="{{ card.grafana_url }}" target="_blank" rel="noopener noreferrer" style="font-size:11px; color:#15803d; text-decoration:none;">↗ Grafana 대시보드에서 열기</a>{% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {# 섹션 하단 접기 버튼 — 스크롤 후 다시 접고 다음 섹션으로 이동하기 편리하도록 #}
+  <div style="text-align:right; margin:8px 0 24px 0;">
+    <a href="javascript:void(0)" onclick="(function(el){var d=el.closest('details'); d.open=false; d.scrollIntoView({block:'start'});})(this)"
+       style="display:inline-block; padding:4px 12px; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:4px; color:#475569; text-decoration:none; font-size:12px;">
+      ▲ 이 섹션 접기
+    </a>
+  </div>
+</details>
+{% endfor %}
+
+{# 하단 '정상 시리즈' 표 제거(2026-06-25) — 정상 패널은 각 도메인 섹션의 '정상·논이슈' 접힌 표로 통합. #}
+
+<footer style="margin-top:40px; padding-top:16px; border-top:1px solid #ddd; color:#888; font-size:12px;">
+  Generated by monitoring CLI · DuckDB {{ duckdb_path }}
+</footer>
+
+<script>
+/* 정상·논이슈 행을 펼칠 때만 차트 렌더 (lazy) — 95개 차트 동시 로딩 방지. */
+(function(){
+  function render(d){
+    if(!d.open || d.dataset.r) return;
+    d.dataset.r = '1';
+    var s = d.querySelector('.np-chart > script[type="application/json"]');
+    if(!s || typeof Plotly === 'undefined') return;
+    try{
+      var fig = JSON.parse(s.textContent);
+      var div = document.createElement('div');
+      s.parentNode.appendChild(div);
+      Plotly.newPlot(div, fig.data, fig.layout, {displayModeBar:false, responsive:true});
+    }catch(e){ /* noop */ }
+  }
+  document.addEventListener('toggle', function(e){
+    var t = e.target;
+    if(t && t.classList && t.classList.contains('np-row')) render(t);
+  }, true);
+})();
+</script>
+</body>
+</html>

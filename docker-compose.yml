@@ -1,0 +1,23 @@
+services:
+  monitoring:
+    build: .
+    image: n8n-monitoring:latest
+    env_file:
+      - .env
+    environment:
+      # Grafana 가 사내망에 있어 호스트의 TCP 프록시로 우회.
+      # 호스트에서 `python3 scripts/host_proxy.py` 를 미리 띄워둘 것.
+      # 운영 서버에서 직접 사내망 접근 가능하면 이 라인 제거 후 .env 의 GRAFANA_BASE_URL 사용.
+      GRAFANA_BASE_URL: "https://grafana.pet-friends.co.kr:8443"
+    extra_hosts:
+      # grafana.pet-friends.co.kr DNS 를 컨테이너 안에서 호스트 게이트웨이로 매핑.
+      # host-gateway 는 Docker Desktop 이 자동 제공.
+      - "grafana.pet-friends.co.kr:host-gateway"
+    volumes:
+      - ./data:/app/data
+      - ./reports:/app/reports
+      - ./config:/app/config:ro
+    working_dir: /app
+    # 일회성 실행:
+    #   1) (호스트) python3 scripts/host_proxy.py &
+    #   2) docker compose run --rm monitoring run --duration 7d --offset 7d

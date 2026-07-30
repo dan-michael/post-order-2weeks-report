@@ -1,0 +1,60 @@
+# 메트릭 의미별 임계치 — panel title 부분 매칭으로 적용
+# 단순 % 변화율 외에 절대값 기준이 의미있는 메트릭들
+
+rules:
+  - match: { title_contains: "CPU" }
+    absolute_warn: 70
+    absolute_crit: 85
+    unit: "%"
+
+  # 낮을수록 위험. 200MB 미만 = crit, 500MB 미만 = warn. mean_pct/max_pct 적용 안 함 (증가는 안전 신호)
+  - match: { title_contains: "Freeable Memory" }
+    absolute_warn_below: 524288000   # 500MB
+    absolute_crit_below: 209715200   # 200MB
+    unit: "bytes"
+    note: "DB Freeable Memory — 200MB 미만일 때만 위험. 증가/스파이크는 정상(메모리 회수)"
+
+  - match: { title_contains: "Memory" }
+    absolute_warn: 75
+    absolute_crit: 90
+    unit: "%"
+
+  - match: { title_contains: "ERROR Log" }
+    absolute_min_jump: 5
+    mean_pct: 50
+    note: "ERROR 로그는 작은 절대 증가도 중요"
+
+  - match: { title_contains: "WARN Log" }
+    absolute_min_jump: 20
+    mean_pct: 100
+
+  - match: { title_contains: "5XX" }
+    absolute_min_jump: 1
+    mean_pct: 30
+    note: "5XX 은 1건만 증가해도 주목"
+
+  - match: { title_contains: "4XX" }
+    mean_pct: 50
+    absolute_min_jump: 30
+
+  - match: { title_contains: "Lag" }
+    mean_pct: 30
+    absolute_min_jump: 5
+    note: "Consumer Group lag — 초 단위 증가는 즉시 위험"
+
+  - match: { title_contains: "Slow API" }
+    mean_pct: 30
+    absolute_min_jump: 5
+
+  - match: { title_contains: "ReplicaLag" }
+    absolute_warn: 1
+    absolute_crit: 5
+    unit: "sec"
+
+  - match: { title_contains: "Duration" }
+    mean_pct: 30
+    max_pct: 50
+
+default:
+  mean_pct: 30
+  max_pct: 50

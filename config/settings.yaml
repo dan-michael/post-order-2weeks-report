@@ -1,0 +1,230 @@
+# 모니터링 자동화 디폴트 설정
+# CLI 인자로 모든 항목 override 가능
+
+grafana:
+  base_url: "https://grafana.pet-friends.co.kr"
+  org_id: 1
+  # API 토큰은 환경변수 GRAFANA_API_TOKEN 으로 주입 (.env 사용)
+  # Tempo datasource UID — trace_id 를 Grafana Explore 링크로 변환할 때 사용
+  tempo_datasource_uid: "ee54b808-e3ff-47f8-99bd-fd0adf0d8b33"
+  # Tempo trace 보관 일수 — 이 일수보다 오래된 trace 는 어차피 만료라 Tempo 링크 생성 안 함.
+  # 펫프렌즈 Tempo 운영 정책에 맞춰 조정. 너무 짧게 잡으면 살아있는 trace 도 차단되니 보수적으로 14일.
+  tempo_retention_days: 14
+  # OpenSearch (backend) datasource UID — trace_id 로 raw 로그 검색 Explore 링크
+  opensearch_datasource_uid: "c5367ebf-c9c6-4a09-a4e7-e492698958b7"
+
+# OpenSearch 직접 _search (Grafana proxy 우회).
+# spike 시점의 raw 로그 메시지를 가져오는 데 사용. 카운트는 Grafana 로.
+opensearch:
+  enabled: true                                         # 토큰 받으면 true 로
+  base_url: ""                                          # _search/_count API base. 환경변수 OPENSEARCH_URL 또는 여기 지정
+  dashboards_url: ""                                    # Discover deep-link base. OPENSEARCH_DASHBOARDS_URL 우선
+  username_env: "OPENSEARCH_USERNAME"
+  # OpenSearch Dashboards Discover deep-link 용 index-pattern saved-object ID 매핑.
+  # 키는 log_index 의 service prefix, 값은 OpenSearch Dashboards 의 index-pattern ID.
+  # raw_logs.log_index (예: "backend-order-service-2026-w21") 에서 service prefix 를 추출해 매핑.
+  index_pattern_ids:
+    "backend-order-service":         "a5e13380-0b51-11ee-9a06-a9d2645511ae"   # backend-order-service-*
+    "backend-order-worker-service":  "2595ae60-928b-11ee-9a06-a9d2645511ae"   # backend-order-worker-service-*
+    "backend-user-service":          "4b7677c0-95ad-11ee-9a06-a9d2645511ae"   # backend-user-service*
+    "backend-user-worker-service":   "112dd310-36e2-11f0-814e-6761c296d3c7"   # backend-user-worker-service-*
+    "backend-crm-worker-service":    "11dae1c0-ad11-11ed-aa98-69b33eef07d3"   # backend-crm-worker-service-*
+    "backend-braze-service":         "6bfafaa0-2ec5-11ef-9a06-a9d2645511ae"   # backend-braze-service-*
+    "backend-coupon-service":        "974c86d0-3939-11f1-bc67-999005074fd9"   # backend-coupon-service-*
+    "backend-mobile-service":        "b514ba60-282c-11ed-aa98-69b33eef07d3"   # backend-mobile-service-*
+    "backend-mobile-worker-service": "9931bc40-c227-11ed-b1c4-b9ef8b458942"   # backend-mobile-worker-service-*
+  default_index_pattern_id: "e2c108d0-455d-11ed-aa98-69b33eef07d3"   # wildcard "*" — 매칭 없을 때 fallback
+  password_env: "OPENSEARCH_PASSWORD"
+  # 또는 Bearer token: OPENSEARCH_API_KEY
+  default_size: 500                                     # spike 시점당 최대 로그 건수 (시간당 ~20건 커버)
+  trace_size: 50                                        # trace_id deep fetch 시 trace 당 최대 로그 수
+  default_around_hours: 12                              # spike ts ± N시간 범위로 fetch
+  # Phase 4 raw 로그 fetch 에서 제외할 인덱스 패턴 (정규식 partial match).
+  # 대시보드(Grafana) 비교는 그대로 진행. OpenSearch raw 로그만 skip.
+  exclude_index_patterns:
+    - "backend-mobile-service"   # 관리 안 됨 — 입력 검증 실패 노이즈가 ERROR 카운트 다수 차지
+
+# Slack read-only — 이슈 추적·배포 상황 확인용 (메시지 조회만, 전송/수정 없음).
+# 토큰은 환경변수로 주입: SLACK_BOT_TOKEN(xoxb-, history 조회) 또는
+# SLACK_USER_TOKEN(xoxp-, search.messages 까지 가능).
+# 필요 OAuth scope (전부 read): channels:history, groups:history, channels:read, groups:read
+slack:
+  enabled: false                          # 토큰 발급 + 채널 ID 채운 뒤 true 로
+  token_env: "SLACK_BOT_TOKEN"            # 우선순위: SLACK_BOT_TOKEN → SLACK_USER_TOKEN
+  # 조회 대상 채널. id 는 SlackClient.list_channels() 로 확인 (채널명 우클릭→링크 끝 C... 도 가능).
+  channels: []
+    # - id: "C0XXXXXXX"
+    #   name: "deploy-alerts"
+    #   kind: "bot"                        # bot=배포/CI 봇 알림 위주 / human=사람 이슈 메시지
+  # 배포/CI 봇 메시지 필터 — 봇 표시이름에 이 키워드 포함 시 "배포/CI 알림" 으로 간주.
+  bot_username_filters:
+    - "GitHub"
+    - "Deploy"
+    - "CircleCI"
+    - "Argo"
+    - "Jenkins"
+  history_limit: 200                       # conversations.history 페이지당 메시지 수
+  max_pages: 5                             # 페이지네이션 상한 (안전장치)
+
+dashboard:
+  uid: "c59a4fe3-bb52-49cb-b6eb-1ef676e4a4a6"
+  slug: "post-order-2week-monitoring-dashboard"
+  name: "Post Order 2-Week Monitoring Dashboard"
+
+# 그라파나 템플릿 변수 — 대시보드 쿼리에 $order_consumer_groups 같은 변수가 있을 때 치환
+template_variables:
+  order_consumer_groups:
+    - approve-membership-subscribe-events-group
+    - cancel-subscribe-events-group
+    - collection-progress-events-group
+    - collection-complete-events-group
+    - create-collection-invoice-events-group
+    - create-exchange-invoice-events-group
+    - create-order-invoice-events-group
+    - collection-invoice-complete-events-group
+    - exchange-progress-events-group
+    - exchange-delivery-complete-events-group
+    - vendor-collection-complete-events-group
+    - video-encoding-status-claim-events-group
+    - order-product-delivery-complete-events-group
+  user_consumer_groups:
+    - crm-bulk-events-group
+    - crm-realtime-events-group
+    - crm-coupon-events-group
+    - crm-data-send-events-group
+    - user-point-save-events-group
+    - user-save-point-events-group
+    - crm-trigger-bulk-events-group
+    - user-change-cart-count-events-group
+    - user-sync-change-address-group
+  sampling_consumer_groups:
+    - sampling-event-trigger-group
+    - sampling-product-delivery-complete-events-group
+
+# 비교 윈도우 정의 (duration + offset 분리 모델)
+# current  : [now - duration, now]
+# previous : [now - duration - offset, now - offset]
+window:
+  duration: "14d"    # 1 스프린트 길이 = 2주
+  offset: "14d"      # 직전 스프린트까지의 거리
+  # 결과(snap 적용 후): current = [자정-14d, 자정]     (이번 스프린트)
+  #                     previous = [자정-28d, 자정-14d] (직전 스프린트)
+  #       총 비교 범위 = 28d (= 4주)
+  # ⚠️ OpenSearch 로그 보관주기(~9일) < 비교 윈도우(28일) — OpenSearch 기반
+  #    ERROR/WARN Log 패널의 직전 윈도우는 인덱스 만료로 조회 불가("보관 만료" 표시).
+  #    CloudWatch 메트릭 패널은 DuckDB retention(40일) 내라 정상 비교됨.
+  # 경계 스냅 — 윈도우 시작/끝을 안정적 그리드로 floor.
+  #   "day"(기본): 자정(00:00) 정렬. 2주 스프린트(일 단위)에 적합. 실행 시각 드리프트로
+  #                직전 스프린트 시작이 밀려 새벽 spike 가 잘리던 문제를 방지.
+  #   "hour": 정시(HH:00) 정렬 / "none": 스냅 안 함(legacy, now 그대로 — 드리프트 발생).
+  snap: "hour"
+  # 직전 스프린트 데이터가 부족할 때(부분 적재)는 false 로 두어 cur 만으로 측정/그래프 표시.
+  # 변화율(mean_pct/max_pct/zero_to_nonzero) 룰은 자동 비활성, 절대 임계·zscore·STL 룰만 동작.
+  compare_previous: true
+  # 단계별 step. spike 시점은 거친 그리드에서 찾고, 정밀 분석은 다른 시계열에 적용.
+  trigger_step: "1h"   # Phase 1: 트리거 패널(ERROR/WARN 카운트) — 가벼운 거친 그리드
+  metric_step: "5m"    # Phase 2: 일반 시계열 (CPU/Memory/Lag/5XX 등) — 정밀
+  concurrency: 4       # 동시 patrn 개수 (Phase 2 에서 사용)
+
+# Phase 1 트리거: 카운트 시계열로 spike 시점 식별
+trigger:
+  panel_patterns:                           # 이 패턴에 매칭되는 패널만 Phase 1 으로 처리
+    - "(?i)ERROR Log"
+    - "(?i)WARN Log"
+    - "(?i)5XX"
+    - "(?i)4XX"                              # 4XX 도 트리거 (WARN/4XX 는 피크만 조사)
+  # 조사 정책(2026-06-12 사용자 피드백):
+  #   ERROR Log / 5XX = 절대 임계(value>=spike_threshold) → 발생 전부 조사
+  #   WARN Log / 4XX  = 시리즈별 p95×peak_p95_mult 넘는 '피크' 시간만 조사 (그 시간대 로그는 전부)
+  #   (Node Mobile 은 exclude_index_patterns 로 raw 로그 조사 제외)
+  spike_threshold: 1                        # ERROR/5XX 절대 임계 — value >= N 인 시점을 spike 로
+  peak_p95_mult: 3.0                        # WARN/4XX 피크 기준 — 시간당 카운트 ≥ 평소(p95)의 N배
+  peak_top_k: 8                             # WARN/4XX — p95 미달이어도 시리즈별 상위 K개 바쁜 시간은 항상 조사
+                                            #   (User WARN 처럼 '계속 높은' 지속 고부하가 0건으로 빠지는 것 방지)
+  merge_gap_hours: 1                        # 인접 spike 가 N시간 이내면 한 윈도우로 합침
+  around_hours: 12                          # spike ts ± N시간 = raw 로그 fetch 범위
+
+  # WARN Log 패널 전용 정책 — WARN 은 양이 많고 중요도 낮아 가볍게 처리.
+  # ERROR / 5XX / 4XX 는 위 default 그대로 (1h merge / ±12h fetch / size=500).
+  warn_merge_gap_hours: 6                   # WARN 인접 spike 6시간 이내 합침 (윈도우 수 ↓)
+  warn_around_hours: 6                      # WARN spike ts ±6h (default 12h 보다 좁게)
+  warn_size_per_window: 250                 # WARN 윈도우당 최대 250건 (카테고리 대표성 ↑ — 2026-06-11 100→250)
+
+  # Phase 4.c — 5XX/ERROR Log 카테고리별 대표 trace deep fetch
+  # 카테고리당 최대 N건 대표 trace deep fetch.
+  # ⚠️ 2 로 두면 외부 호출 대상(upstream)이 stack 에만 남는 5xx 를 대부분 놓친다.
+  #    실제: external-5xx-response 9건 중 3건만 stack 확보돼 BFF 외 user 서비스 실패 2건이 누락됨.
+  #    ERROR/5XX 는 윈도우당 수십 건 수준이라 전량 커버해도 부담이 적다. (2026-07-24 상향)
+  max_traces_per_category: 25
+  trace_around_hours: 6                     # 대표 trace ts ± N시간 = deep fetch 시간 범위
+
+# 분석 대상에서 제외할 패널 (table 같은 시계열 아닌 것, 무겁기만 한 것)
+exclude_panels:
+  panel_types:
+    - "table"                               # 시계열 분석 안 됨
+  title_patterns:
+    - "(?i)호출 수"                          # 어차피 table
+    - "(?i)Deploy Age"                       # 배포 시각은 차트 vline 으로 직접 표시되므로 별도 패널 불필요
+
+# 저장소
+storage:
+  duckdb_path: "data/monitoring.duckdb"
+
+# 데이터 보관 정책 — 이 일수보다 오래된 데이터 자동 삭제.
+# monitoring sync (매시간) / monitoring all (회고 시) 끝에 자동 호출.
+# 0 이거나 미설정이면 retention 비활성 (영구 보관).
+#
+# 🚨 절대 규칙 (2026-06-26 사용자 지시): days 는 **반드시 28 이상** 유지.
+#   비교 윈도우 = 28일 (current 14d + previous 14d). 이걸 보장해야 다음 회고에서
+#   '이전 스프린트' 와 정확히 비교 가능 — "이전 데이터 없음/보관 만료" 같은 말이 나오면 안 됨.
+#   현재 35일 = 28일 비교윈도우 + 7일 여유 (사용자 지시 2026-06-26). 절대 28 미만 금지.
+#   samples·raw_logs·spikes·deploys 모두 동일 적용.
+#   ※ 새로 수집 시작된 지표(예: 특정일부터 추가된 Kafka 패널)는 보관과 무관 —
+#     "보관 만료" 아니라 "이번 스프린트 중 수집 시작"으로 표기 (render.py 처리됨).
+retention:
+  days: 35   # 28일 비교윈도우 + 7일 여유 (≥28 필수)
+  # traces / fetch_runs 는 메타데이터라 더 길게 보관 가능 — 별도 일수 지정 가능.
+  meta_days: 90
+
+# 리포트
+report:
+  output_dir: "reports"
+  title: "Post-Order 2주 스프린트 모니터링 비교 리포트"
+  # 차트 임베드 용량 제어 — 시리즈당 최대 데이터 포인트.
+  # 2주 차트(~1000px)는 5분 간격 1만+ 포인트가 겹쳐 안 보이므로, 버킷별 min+max(스파이크·딥 보존)
+  # 다운샘플로 이 수 이하로 줄인다. max/min·이상마커·모든 수치는 원본 전체로 계산되어 영향 없음.
+  # 800 → 리포트 ~16MB. 더 매끄러운 선 원하면 ↑(1500≈25MB), 더 가볍게는 ↓(500≈12MB).
+  chart_max_points: 800
+  # 차트의 zscore/stl 이상시점 X 마커 표시 여부. 기본 false — 카운트성 지표에서 X가 폭증해
+  # 어지럽고, 선이 이미 spike 를 보여주며 중요한 튐은 undeployed_spike(warn) 룰이 잡으므로 끔.
+  # true 로 켜면 모든 이상시점에 X 마커 표시. ('이상시점' 개수는 이 값과 무관하게 표에 항상 표시.)
+  show_anomaly_markers: false
+
+# 이상 탐지 설정
+anomaly:
+  # z-score 기반 단일 시점 outlier
+  zscore_threshold: 3.0
+  # 배포와 무관한 단발 spike 를 warn 으로 승격하는 기준 — spike peak 이 평소(p95)의 N배 이상.
+  # "평소와 다른 갑작스런 튐"이 핵심 신호. 낮추면(2.0) 더 민감, 높이면(5.0) 큰 튐만. 0 이면 비활성.
+  undeployed_spike_p95_mult: 3.0
+  # Slow API 절대 응답시간 경보 (2026-06-26) — '평소 대비 spike' 가 아니어도 응답 자체가 느리면 WARN.
+  #   slow_api_p95_warn_sec : 표본이 충분(min_samples 이상)하고 p95 가 이 초 이상 → '상시 느림' WARN
+  #   slow_api_max_warn_sec : 표본 적어도 최대가 이 초 이상 → '느린 요청 N건·최대 X초' WARN
+  #   slow_api_p95_min_samples : '상시' 판정 최소 표본. Slow API 는 '1초+' 시점만 sparse 기록되어
+  #     표본 1~2개면 mean=max=p95 로 '평균'이 호도됨 → 충분한 표본일 때만 '상시'로 판정.
+  slow_api_p95_warn_sec: 3.0
+  slow_api_max_warn_sec: 5.0
+  slow_api_p95_min_samples: 10
+  # 평균 변화율(%) 기반 윈도우 비교
+  mean_pct_threshold: 30.0
+  max_pct_threshold: 50.0
+  # 임계치 룰은 config/thresholds.yaml 에서 별도 정의
+  thresholds_file: "config/thresholds.yaml"
+  # STL 분해 활성화 여부 (느림)
+  enable_stl: true
+  stl_period: 288  # 5분 간격일 때 하루 = 288 포인트
+
+# 원인 후보 추출 (Level 3)
+correlation:
+  time_window_minutes: 10   # 이상 시점 ±N 분 내 동시 spike 매칭
+  domain_rules_file: "config/domain_rules.yaml"

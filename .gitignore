@@ -1,0 +1,31 @@
+.env
+.env.*
+!.env.sample
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.ruff_cache/
+*.egg-info/
+
+# 데이터/결과
+data/*.duckdb
+data/*.duckdb.wal
+data/*.duckdb.bak_*
+data/*.duckdb.corrupted_*
+data/snapshots/
+# analysis/diagnoses/synthesis 등 생성물 (내부 로그 발췌 포함)
+data/*.json
+reports/*.html
+
+# 진단 대상 클론 (별도 repo·대용량)
+repositories/
+# 실행 로그
+logs/
+
+# IDE/OS
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,54 @@
+# 사용자가 "실영향 아님(영향없음)"으로 확정한 패턴 레지스트리.
+#
+# 목적: 매 회고마다 같은 항목을 일일이 "이건 영향없어"라고 말하지 않도록,
+#       진단 원인(root_cause/summary)이 아래 패턴과 매칭되면 자동으로
+#       user_impact="없음", is_real_issue=false 로 분류한다.
+#
+# 적용 위치:
+#   1) synthesis(Step 5.5): 이 파일을 읽어 매칭 패널을 영향없음으로 판정 + 결론/사건에 반영.
+#   2) render.py(백스톱): 진단 원인이 매칭되면 카드 verdict 를 강제 '영향없음'으로 덮어씀.
+#
+# ⚠️ 매칭은 '패널 전체'가 아니라 '원인 패턴(match_any 키워드)' 기준이다.
+#    → 같은 패널에 **새로운 원인**이 생기면 그건 노이즈가 아니라 다시 평가된다.
+#    (예: User ERROR 패널이 'CJ대한통운'이면 노이즈지만, 새 NPE 면 진짜 이슈로 잡힘.)
+#
+# 추가 방법: 사용자가 "이건 영향없어"라고 하면 아래에 항목 한 줄 추가하면 끝.
+#   - match_any: 원인 텍스트에 이 키워드 중 하나라도 포함되면 매칭 (정규식 허용)
+#   - reason   : 리포트에 표시할 "사용자 확인 노이즈" 사유
+
+known_noise:
+  - id: kafka-bulk-consumer-lag
+    # ⚠️ 'bulk' 단독은 뿌리오 SMS agent 인스턴스명(bulk-01·bulk agent)에도 걸려 정상 CPU 패널을
+    #    오분류함 → Kafka/컨슈머 문맥(bulk-events·bulk 컨슈머·bulk 캠페인)이 함께 있을 때만 매칭.
+    match_any: ["벌크", "bulk[\\s-]?(event|consumer|컨슈머|campaign|캠페인|lag)", "Consumer Group Lag", "컨슈머.*적체", "포인트 적립", "save-point", "crm-bulk"]
+    reason: "벌크/비동기 컨슈머 lag — 비동기 처리라 lag 감수가 정상 (사용자 확인 2026-06-26)"
+
+  - id: kafka-coordinator-transition
+    match_any: ["correct coordinator", "coordinator is loading", "코디네이터", "coordinator 전환", "offset commit 실패", "seek-current", "리밸런스", "rebalance"]
+    reason: "Kafka 브로커 coordinator 전환·리밸런스 중 offset commit 실패 — 재시도로 자동 복구 (사용자 확인 2026-07-24)"
+
+  - id: ppurio-bulk-workload
+    match_any: ["ppurio", "뿌리오", "bulk-0[1-9]", "SMS 대량발송", "벌크 발송", "대량 발송"]
+    reason: "뿌리오 SMS 벌크 발송 주기에 따른 CPU·메모리 파동 — 기존과 동일 패턴 (사용자 확인 2026-07-24)"
+
+  - id: external-cj-kakao-logistics
+    match_any: ["CJ대한통운", "CjLogistics", "권역조회", "카카오모빌리티", "새벽배송.*실패", "당일배송.*실패"]
+    reason: "외부 배송 API(CJ/카카오) 응답 지연·오류 — 200으로 핸들링, 우리 영향 아님 (사용자 확인 2026-06-26)"
+
+  - id: missing-changed-address
+    match_any: ["존재 하지 않는 변경 주소", "미존재 주소", "roadAddressUpdateInfo", "AddressService.*방어"]
+    reason: "변경 주소지 미존재 방어 로깅 — 200 정상 처리되는 정상 태스크 (사용자 확인 2026-06-26)"
+
+  - id: iamport-webhook-handled-exception
+    # ⚠️ 'iamport webhook' 단독은 너무 넓다(Slow API 가 webhook 개선 언급만 해도 매칭됨) → 제거.
+    #    '예외/500/비즈니스' 가 함께 있는 '실제 처리된 예외' 케이스만 매칭.
+    match_any: ["completeOrder.*예외", "예외.*completeOrder", "결제.*webhook.*500", "webhook.*비즈니스.*예외", "webhook.*WARN 적재"]
+    reason: "iamport 결제 webhook 비즈니스/내부 예외 — catch 후 WARN 적재로 로직상 처리됨 (사용자 확인 2026-06-26)"
+
+  - id: external-braze-timeout
+    match_any: ["Braze", "canvas trigger"]
+    reason: "외부 Braze canvas API timeout — 우리 코드 결함 아닌 외부 SaaS 지연 (노이즈)"
+
+  - id: abnormal-client-empty-body
+    match_any: ["빈 본문", "No content to map", "MismatchedInputException", "비정상 클라이언트"]
+    reason: "비정상 클라이언트 요청(빈/잘린 본문) — 입력 오류, 서버 결함 아님 (노이즈)"

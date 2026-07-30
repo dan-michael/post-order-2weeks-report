@@ -1,0 +1,14 @@
+.git
+.gitignore
+.idea
+.omc
+.venv
+__pycache__
+*.pyc
+*.pyo
+data/
+reports/
+.env
+.env.*
+*.duckdb
+*.duckdb.wal
